@@ -10,7 +10,7 @@ class SvgToImage
 {
     protected $_svgXML;
     protected $_image;
-    protected $_log;
+    protected ?Log $_log;
     protected $_x;
     protected $_y;
     protected $_width;
@@ -193,7 +193,7 @@ class SvgToImage
      * parse the svg with simplexml
      * @param string $svg SVG as string
      */
-    public function __construct($svg)
+    public function __construct(string $svg)
     {
         if ($this->_debug) {
             $this->_log = new Log('log.dat');
@@ -206,9 +206,10 @@ class SvgToImage
      * @param string path to the file
      * @return SVGTOIMAGE instance of this class
      */
-    public static function load($file)
+    public static function load(string $file): SvgToImage
     {
         $svg = file_get_contents($file);
+
         return new SVGTOIMAGE($svg);
     }
 
@@ -217,7 +218,7 @@ class SvgToImage
      * @param string <svg>...</svg>
      * @return SVGTOIMAGE instance of this class
      */
-    public static function parse($xml)
+    public static function parse(string $xml): SvgToImage
     {
         return new SVGTOIMAGE($xml);
     }
@@ -234,7 +235,7 @@ class SvgToImage
      * setter - option : show the description from the svg into the image if present
      * @param boolean
      */
-    public function setShowDesc($showDesc = true)
+    public function setShowDesc(bool $showDesc = true): void
     {
         if (is_bool($showDesc)) {
             //if($this->_debug) $this->_log->message('Passage de showDesc en '.$showDesc);
@@ -248,14 +249,9 @@ class SvgToImage
      * setter - option : origin of the final image from the svg (default : 0)
      * @param int
      */
-    public function setX($x)
+    public function setX(int $x): void
     {
-        if (is_int($x)) {
-            //if($this->_debug) $this->_log->message('Passage de x en '.$x);
-            $this->_x = $x;
-        } elseif ($this->_debug) {
-            $this->_log->error('Erreur dans la fonction setX, doit recevoir int, a reçu : ' . $x);
-        }
+        $this->_x = $x;
     }
 
     /**
@@ -302,49 +298,64 @@ class SvgToImage
 
     /**
      * @param string $size size of picture or element
+     *
      * @return int "real" size of element. To eliminate SVG with centimeters
      */
-    private function _getSizeType($size)
+    private function _getSizeType(string $size): float|int
     {
         $size = rtrim($size);
         $unit = substr($size, -2, 2);
         $value = (int)substr($size, 0, -2);
-        switch ($unit) {
-            case 'cm':
-                return $value * 30; // approximatively
-                break;
-            case 'in':
-                return $value * 12; // approximatively
-                break;
-            case 'px':
-            case 'pt':
-                return $value;
-            default:
-                return (int) $size;
+
+        return match ($unit) {
+            'cm' => $value * 30,
+            'in' => $value * 12,
+            'px', 'pt' => $value,
+            default => (int)$size,
+        };
+    }
+
+    /**
+     * @return float|int final image width
+     */
+    private function _getImageWidth(): float|int
+    {
+        if ($this->_width === null) {
+            $this->_width = $this->_getSizeType($this->_svgXML->attributes()->width);
         }
+
+        return $this->_width;
     }
 
     /**
-     * @return int final image width
+     * @return float|int final image height
      */
-    private function _getImageWidth()
+    private function _getImageHeight(): float|int
     {
-        return isset($this->_width) ? $this->_width : $this->_getSizeType($this->_svgXML->attributes()->width);
+        if ($this->_height === null) {
+            $this->_height = $this->_getSizeType($this->_svgXML->attributes()->height);
+        }
+
+        return $this->_height;
     }
 
-    /**
-     * @return int final image height
-     */
-    private function _getImageHeight()
+    private function _getViewBox(): array
     {
-        return isset($this->_height) ? $this->_height : $this->_getSizeType($this->_svgXML->attributes()->height);
+        if ($this->_svgXML->attributes()->viewBox) {
+            $view_box = explode(' ', (string)$this->_svgXML->attributes()->viewBox);
+            if (count($view_box) === 4) {
+                return ['x' => $view_box[0], 'y' => $view_box[1], 'width' => $view_box[2], 'height' => $view_box[3]];
+            }
+        }
+
+        return ['x' => 0, 'y' => 0, 'width' => $this->_getImageWidth(), 'height' => $this->_getImageHeight()];
     }
 
     /**
      * @param string Color code (ie: #CCC , #FE4323, etc...)
      * @return array with R | G | B
      */
-    private function _parseColor($colorCode)
+    private function _parseColor($colorCode): array
     {
         if ($colorCode instanceof SimpleXMLElement) {
             $colorCode = (string) $colorCode;
@@ -424,7 +435,7 @@ class SvgToImage
     /**
      * @return array
      */
-    private function _getAllParams()
+    private function _getAllParams(): array
     {
         $newarr = [];
         foreach ($this->_currentOptions as $array) {
@@ -435,9 +446,10 @@ class SvgToImage
 
     /**
      * @param SimpleXMLElement $element
+     *
      * @return array options
      */
-    private function _getParams($element)
+    private function _getParams(SimpleXMLElement $element): ?array
     {
         $options = $this->_getAllParams();
         foreach ($element->attributes() as $name => $value) {
@@ -489,7 +501,7 @@ class SvgToImage
                         $typeTransform = $transform[0];
                         switch ($typeTransform) {
                             case 'translate':
-                                list($options['originX'], $options['originY']) = explode(',', $transform[1]);
+                                [$options['originX'], $options['originY']] = explode(',', $transform[1]);
                                 break;
                             case 'rotate':
                                 $options['rotate'] = $transform[1];
@@ -891,8 +903,8 @@ class SvgToImage
                 // Ligne
             } elseif (stripos($pathArray[$i], 'l') === 0 || (is_numeric($pathArray[$i]) && strtolower($lastOpe) === 'l')) {
 //                if (stripos($pathArray[$i], 'l') === 0) {
-                    $newX = $this->_parseInt($pathArray[$i]);
-                    $newY = $this->_parseInt($pathArray[$i + 1]);
+                $newX = $this->_parseInt($pathArray[$i]);
+                $newY = $this->_parseInt($pathArray[$i + 1]);
 //                } else {
 //                    $newX = $lastX + $this->_parseInt($pathArray[$i]);
 //                    $newY = $lastY + $this->_parseInt($pathArray[$i + 1]);
@@ -1003,7 +1015,7 @@ class SvgToImage
         $strokeWidth = 1;
         $fill = '';
         $stroke = '';
-        extract($this->_getParams($circleNode), EXTR_OVERWRITE);
+        extract($this->_getParams($circleNode));
         if ($this->_getParam('originX') !== null) {
             $x += $this->_getParam('originX');
         }
@@ -1273,9 +1285,10 @@ class SvgToImage
 
     /**
      * select what to parse
+     *
      * @param simpleXMLElement $element
      */
-    private function _chooseParse($element)
+    private function _chooseParse(simpleXMLElement $element): void
     {
         if ($element->getName() === 'image') {
             $this->_parseImage($element);
@@ -1319,20 +1332,24 @@ class SvgToImage
      * @param string path where you want to save the file (with the final name), null will just show the image but not saved on server
      * @return bool
      */
-    public function toImage($format = 'png', $path = null)
+    public function toImage(string $format = 'png', string $path = null): bool
     {
         $writeDesc = null;
-        $this->_image = imagecreatetruecolor($this->_getImageWidth(), $this->_getImageHeight());
-        imagefilledrectangle($this->_image, 0, 0, $this->_getImageWidth(), $this->_getImageHeight(), $this->_allocateColor('white'));
+        $view_box = $this->_getViewBox();
+        $this->_image = imagecreatetruecolor($view_box['width'], $view_box['height']);
+        imagefilledrectangle($this->_image, $view_box['x'], $view_box['y'], $view_box['width'], $view_box['height'], $this->_allocateColor('white'));
         imagealphablending($this->_image, true);
         //imageantialias($this->_image, true); // On ne peut pas gérer l'épaisseur des traits si l'antialiasing est activé... lol ?
         foreach ($this->_svgXML->children() as $element) {
             $this->_chooseParse($element);
-            $this->_currentOptions = array();
+            $this->_currentOptions = [];
         }
         if ($this->_showDesc && $this->_desc !== null) {
             $this->_parseDescription($this->_desc);
         }
+
+//        $this->_image = imagescale($this->_image, $this->_getImageWidth(), $this->_getImageHeight());
+
         //imagefilter ( $this->_image , IMG_FILTER_SMOOTH, 6);
         switch ($format) {
             case 'gif' :

@@ -1,3 +1,4 @@
 /log.dat
 /fonts/*
 !/fonts/.gitkeep
+/.idea
